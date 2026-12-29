@@ -988,7 +988,8 @@ export default function Eval() {
                                   {r.median_width_conformal_days.toFixed(1)}d
                                 </td>
                                 <td className="py-1.5 text-xs tabular-nums text-muted-foreground font-mono">
-                                  +{r.q_adjustment_hours.toFixed(2)}h
+                                  {r.q_adjustment_hours > 0 ? "+" : ""}
+                                  {r.q_adjustment_hours.toFixed(2)}h
                                 </td>
                               </tr>
                             );

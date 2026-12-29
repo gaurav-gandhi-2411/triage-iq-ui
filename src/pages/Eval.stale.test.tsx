@@ -115,6 +115,13 @@ describe("Eval page, served block (core #172)", () => {
     expect(splits).toContain("chronological 40/60");
   });
 
+  it("shows one sign on the Q adjustment, whichever way it goes", async () => {
+    const text = await renderEval(SERVED);
+    expect(text).toContain("d-1.02h");
+    expect(text).toContain("d+1.27h");
+    expect(text).not.toContain("+-");
+  });
+
   it("renders without console errors", async () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
