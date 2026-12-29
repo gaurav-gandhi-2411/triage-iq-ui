@@ -20,6 +20,7 @@ interface ConformalRepoStats {
   median_width_raw_days: number;
   median_width_conformal_days: number;
   exchangeability_note?: string;
+  status?: string;
   // New API shape only (2026-10): sample sizes + vscode split sensitivity.
   n_calibration?: number;
   n_true_test?: number;
@@ -56,19 +57,28 @@ const pct = (x: number, digits = 1) => `${(x * 100).toFixed(digits)}%`;
 const dayStr = (x: number | null | undefined) =>
   typeof x === "number" && Number.isFinite(x) ? `${x.toFixed(2)}d` : "—";
 
+function RepoStatus({ status }: { status?: string }) {
+  if (!status) return null;
+  return <span className="ml-2 text-muted-foreground">({status})</span>;
+}
+
 function ServedTable({ served }: { served: ResolutionServed }) {
   const repos = Object.entries(served.repos ?? {});
   const shas = Object.entries(served.provenance?.manifest_sha256 ?? {}).filter(([k]) =>
     k.includes("resolution_predictor"),
   );
   // Derived from the served numbers, never typed in: k8s mean-error gain of the learned model over
-  // the served median, and how concentrated it is in the longest-resolving issues.
+  // the median it was tested against, and how concentrated it is in the longest-resolving issues.
+  // Both errors must come from the same window: a served error with its own `window` is from a
+  // newer one than the learned model's, so only `previous_served` can be compared then.
   const k8s = served.repos?.["kubernetes/kubernetes"];
-  const servedMae = k8s?.served?.mae_days;
+  const previous = k8s?.previous_served;
+  const newerServedWindow = typeof k8s?.served?.window === "string";
+  const baselineMae = previous?.mae_days ?? (newerServedWindow ? null : k8s?.served?.mae_days);
   const learnedMae = k8s?.learned_model_not_served?.mae_days;
   const k8sGainPct =
-    typeof servedMae === "number" && typeof learnedMae === "number" && servedMae > 0
-      ? ((servedMae - learnedMae) / servedMae) * 100
+    typeof baselineMae === "number" && typeof learnedMae === "number" && baselineMae > learnedMae
+      ? ((baselineMae - learnedMae) / baselineMae) * 100
       : null;
   const rawTail = k8s?.learned_model_not_served?.mae_gain_tail_share;
   const tail =
@@ -83,13 +93,44 @@ function ServedTable({ served }: { served: ResolutionServed }) {
         }
       : null;
   const tailLabel = tail != null ? `${Math.round(tail.fraction * 100)}% of issues` : "issues";
+  const gainDetail =
+    k8sGainPct != null
+      ? `(+${k8sGainPct.toFixed(0)}%), almost entirely from the longest-resolving ${tailLabel}` +
+        (tail != null
+          ? ` (${tail.min_resolution_days.toFixed(0)}+ days; they carry ${pct(tail.share_of_total_gain, 0)} of that gain)`
+          : "")
+      : null;
+  let comparison: string;
+  if (previous) {
+    const point =
+      typeof previous.point_days === "number" ? ` (${dayStr(previous.point_days)})` : "";
+    comparison =
+      `The k8s learned model was compared with the previous point${point}, not the one served now. ` +
+      "It did not beat that point on the typical issue (median absolute error). " +
+      (gainDetail ? `On mean error it was marginally better than that point ${gainDetail}. ` : "") +
+      "On vscode it did not beat the served point on the typical issue.";
+  } else if (newerServedWindow) {
+    comparison =
+      "The k8s learned-model error is from a different, older test, so it is not compared with " +
+      "the served point. On vscode the learned model did not beat the served point on the " +
+      "typical issue (median absolute error).";
+  } else {
+    comparison =
+      "The learned model did not beat it on the typical issue in either repository (median " +
+      "absolute error)." +
+      (gainDetail ? ` On k8s it is marginally better on mean error ${gainDetail}.` : "");
+  }
+  // A repo that shows the served interval's censoring-aware bounds drops its split line: that line
+  // describes the previous interval's coverage, which is no longer in the table.
   const splitLines = repos.flatMap(([repo, r]) =>
-    typeof r?.interval?.split === "string" ? [[repo, r.interval.split] as const] : [],
+    typeof r?.interval?.split === "string" && !r.interval.coverage_validation_censored_aware_bounds
+      ? [[repo, r.interval.split] as const]
+      : [],
   );
   return (
     <div className="mt-4" data-testid="resolution-served">
       <p className="text-xs font-medium text-muted-foreground mb-2">
-        What production serves today (train-median point estimate)
+        What production serves today (fixed median point estimate)
       </p>
       <div className="overflow-x-auto">
         <table className="w-full text-sm border-collapse">
@@ -97,7 +138,7 @@ function ServedTable({ served }: { served: ResolutionServed }) {
             <tr className="border-b border-border">
               {[
                 "Repo",
-                "Served point (train median)",
+                "Served point (fixed median)",
                 "Served MAE / median AE",
                 "Learned model, not served: MAE / median AE",
                 "Bucket accuracy vs naive majority",
@@ -113,6 +154,8 @@ function ServedTable({ served }: { served: ResolutionServed }) {
             {repos.map(([repo, r]) => {
               const ci = r?.bucket?.delta_ci95_pp;
               const cov = r?.interval?.coverage_cqr_v2_heldout ?? r?.interval?.coverage_heldout;
+              const bounds = r?.interval?.coverage_validation_censored_aware_bounds;
+              const servedWindow = r?.served?.window;
               return (
                 <tr key={repo} className="border-b border-border/50 align-top">
                   <td className="py-1.5 pr-4 text-xs font-mono">{repo}</td>
@@ -121,10 +164,18 @@ function ServedTable({ served }: { served: ResolutionServed }) {
                   </td>
                   <td className="py-1.5 pr-4 text-xs tabular-nums">
                     {dayStr(r?.served?.mae_days)} / {dayStr(r?.served?.median_ae_days)}
+                    {servedWindow && (
+                      <span className="block text-muted-foreground">{servedWindow}</span>
+                    )}
                   </td>
                   <td className="py-1.5 pr-4 text-xs tabular-nums text-muted-foreground">
                     {dayStr(r?.learned_model_not_served?.mae_days)} /{" "}
                     {dayStr(r?.learned_model_not_served?.median_ae_days)}
+                    {servedWindow && (
+                      <span className="block">
+                        Different, older test. Not comparable with the served errors.
+                      </span>
+                    )}
                   </td>
                   <td className="py-1.5 pr-4 text-xs tabular-nums">
                     {typeof r?.bucket?.delta_pp === "number"
@@ -135,11 +186,17 @@ function ServedTable({ served }: { served: ResolutionServed }) {
                       : ""}
                   </td>
                   <td className="py-1.5 text-xs tabular-nums">
-                    {typeof cov === "number" ? pct(cov) : "—"}
+                    {bounds
+                      ? `${pct(bounds[0])} to ${pct(bounds[1])}`
+                      : typeof cov === "number"
+                        ? pct(cov)
+                        : "—"}
                     {typeof r?.interval?.nominal_coverage === "number"
                       ? ` (nominal ${pct(r.interval.nominal_coverage, 0)})`
                       : ""}
-                    {typeof r?.interval?.n_heldout === "number" ? `, n=${r.interval.n_heldout}` : ""}
+                    {!bounds && typeof r?.interval?.n_heldout === "number"
+                      ? `, n=${r.interval.n_heldout}`
+                      : ""}
                   </td>
                 </tr>
               );
@@ -148,15 +205,9 @@ function ServedTable({ served }: { served: ResolutionServed }) {
         </table>
       </div>
       <p className="mt-2 text-xs text-muted-foreground leading-relaxed" data-testid="served-wording">
-        The point estimate is the training-window median. The learned model did not beat it on the
-        typical issue in either repository (median absolute error); on k8s it is marginally better
-        on mean error{k8sGainPct != null ? ` (+${k8sGainPct.toFixed(0)}%)` : ""}, almost entirely from
-        the longest-resolving {tailLabel}
-        {tail != null
-          ? ` (${tail.min_resolution_days.toFixed(0)}+ days; they carry ${pct(tail.share_of_total_gain, 0)} of that gain)`
-          : ""}
-        . The learned parts in production are the k8s bucket classifier and the conformal
-        intervals.
+        The point estimate is a fixed median of past resolution times. {comparison} The k8s bucket
+        classifier is a learned model used in production. The intervals carry a conformal
+        adjustment.
       </p>
       {splitLines.length > 0 && (
         <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground" data-testid="interval-splits">
@@ -187,6 +238,7 @@ interface CalibrationRepo {
   ece_after_val?: number | null;
   ece_test: number;
   ece_eval_set?: number | null;
+  status?: string;
 }
 
 // core ADR-0064 (D7): what production actually serves. Every field is optional on purpose: this
@@ -194,7 +246,13 @@ interface CalibrationRepo {
 interface ServedRepo {
   served_point_days?: number | null;
   n_test?: number | null;
-  served?: { mae_days?: number | null; median_ae_days?: number | null };
+  // `window` is set only when the served errors come from a newer window than the learned model's.
+  served?: { window?: string | null; mae_days?: number | null; median_ae_days?: number | null };
+  previous_served?: {
+    point_days?: number | null;
+    mae_days?: number | null;
+    median_ae_days?: number | null;
+  } | null;
   learned_model_not_served?: {
     mae_days?: number | null;
     median_ae_days?: number | null;
@@ -217,6 +275,8 @@ interface ServedRepo {
     nominal_coverage?: number | null;
     // core 2026-10-12: names the split behind the coverage figure.
     split?: string | null;
+    // core #425: range for the served fixed interval; the other coverage fields are the previous one.
+    coverage_validation_censored_aware_bounds?: [number, number] | null;
   };
 }
 
@@ -278,6 +338,7 @@ interface EvalSummary {
   // read: the judge section renders only current_llm_baseline + judge.per_repo[*].dimensions.
   judge?: {
     production_judge_model?: string;
+    baseline_note?: string;
     dimension_max?: Record<string, number>;
     per_repo?: Record<string, { dimensions?: Record<string, number> }>;
   };
@@ -606,7 +667,10 @@ export default function Eval() {
                         ] as const
                       ).map(([label, , repo]) => (
                         <tr key={label} className="border-b border-border/50 last:border-0">
-                          <td className="py-1.5 pr-4 text-xs font-mono">{label}</td>
+                          <td className="py-1.5 pr-4 text-xs font-mono">
+                            {label}
+                            <RepoStatus status={repo.status} />
+                          </td>
                           <td className="py-1.5 pr-4 text-xs tabular-nums">{repo.T_opt}</td>
                           <td className="py-1.5 pr-4 text-xs tabular-nums text-muted-foreground">
                             {fmtOrNA(repo.ece_before_val)}
@@ -666,13 +730,18 @@ export default function Eval() {
                         model, zero cost, reproducible without a live key).
                       </p>
                       <p>
-                        <span className="font-medium">Current baseline:</span>{" "}
+                        <span className="font-medium">Committed CI baseline (not production):</span>{" "}
                         <span className="tabular-nums font-medium text-foreground">
                           {baseline.overall.mean.toFixed(2)}/{judgeMax}
                         </span>{" "}
                         mean over n={baseline.overall.n} gold-set issues (
                         {((baseline.overall.mean / judgeMax) * 100).toFixed(1)}%).
                       </p>
+                      {data.judge?.baseline_note && (
+                        <p className="text-muted-foreground" data-testid="baseline-note">
+                          {data.judge.baseline_note}
+                        </p>
+                      )}
                       <p className="text-muted-foreground">
                         Scores from earlier judge models (Llama-70b, Cohere Command A) were measured on a
                         different gold set with a different judge and are not comparable, so they are not
@@ -853,7 +922,10 @@ export default function Eval() {
                             const r = data.conformal!.by_repo[key];
                             return (
                               <tr key={key} className="border-b border-border/50 last:border-0">
-                                <td className="py-1.5 pr-4 text-xs font-mono">{label}</td>
+                                <td className="py-1.5 pr-4 text-xs font-mono">
+                                  {label}
+                                  <RepoStatus status={r.status} />
+                                </td>
                                 <td className="py-1.5 pr-4 text-xs tabular-nums text-muted-foreground">
                                   {(data.conformal!.target_coverage * 100).toFixed(0)}%
                                 </td>
@@ -905,7 +977,10 @@ export default function Eval() {
                             const r = data.conformal!.by_repo[key];
                             return (
                               <tr key={key} className="border-b border-border/50 last:border-0">
-                                <td className="py-1.5 pr-4 text-xs font-mono">{label}</td>
+                                <td className="py-1.5 pr-4 text-xs font-mono">
+                                  {label}
+                                  <RepoStatus status={r.status} />
+                                </td>
                                 <td className="py-1.5 pr-4 text-xs tabular-nums">
                                   {r.median_width_raw_days.toFixed(1)}d
                                 </td>
@@ -913,7 +988,8 @@ export default function Eval() {
                                   {r.median_width_conformal_days.toFixed(1)}d
                                 </td>
                                 <td className="py-1.5 text-xs tabular-nums text-muted-foreground font-mono">
-                                  +{r.q_adjustment_hours.toFixed(2)}h
+                                  {r.q_adjustment_hours > 0 ? "+" : ""}
+                                  {r.q_adjustment_hours.toFixed(2)}h
                                 </td>
                               </tr>
                             );

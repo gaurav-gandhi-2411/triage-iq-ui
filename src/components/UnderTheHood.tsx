@@ -100,7 +100,7 @@ export function UnderTheHood({
           <Stage
             number={1}
             title="Component Classifier"
-            subtitle="TF-IDF + logistic regression, temperature-calibrated"
+            subtitle="TF-IDF + logistic regression"
           >
             {classifierTop3 && classifierTop3.length > 0 ? (
               <div className="space-y-1.5">
@@ -108,7 +108,7 @@ export function UnderTheHood({
                   <div key={i} className="flex items-center gap-2">
                     <span
                       className={cn(
-                        "w-32 shrink-0 truncate font-mono text-xs",
+                        "w-32 shrink-0 break-words font-mono text-xs sm:w-48",
                         i === 0 ? "text-foreground font-medium" : "text-muted-foreground",
                       )}
                     >
@@ -129,7 +129,7 @@ export function UnderTheHood({
                   </div>
                 ))}
                 <p className="mt-1 text-xs text-muted-foreground/70 italic">
-                  Calibrated via temperature scaling — probabilities reflect true frequencies, not raw logit scores.
+                  The classifier's own confidence scores. Use them to rank the labels, not as measured accuracy.
                 </p>
                 {groundingStatus && (
                   <p

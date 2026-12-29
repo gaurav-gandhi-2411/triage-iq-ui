@@ -31,3 +31,9 @@ The live test (`CORE_CONTRACT_LIVE=1`) fetches the same two files from core `mai
   `resolution_served` block and `leakage.honest_metrics_status`. The contract test runs against
   both the old (core main) pair and this pair; replace with core main's files once that branch
   merges.
+
+## Newer k8s served window (core PR #425)
+
+- `core-k8s-35d-overlay.json` = only the changed parts of `reports/eval_summary.json` from
+  core branch `docs/k8s-estimate-35d` at `ab5c53df8470a8e1ebae3d07c901d059e1aff4f6`.
+  `Eval.stale.test.tsx` lays them over `core-served-eval-summary.json`.
