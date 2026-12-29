@@ -37,7 +37,7 @@ describe("Eval resolution_served", () => {
   it("renders the served table, from JSON values, for the new shape", async () => {
     const text = await renderEval(NEW);
     expect(document.querySelector('[data-testid="resolution-served"]')).not.toBeNull();
-    expect(text).toContain("The point estimate is the training-window median");
+    expect(text).toContain("The point estimate is a fixed median of past resolution times.");
     const k8s = NEW.resolution_served.repos["kubernetes/kubernetes"];
     expect(text).toContain(`${k8s.served_point_days.toFixed(2)}d`);
     expect(text).toContain(`${k8s.learned_model_not_served.median_ae_days.toFixed(2)}d`);

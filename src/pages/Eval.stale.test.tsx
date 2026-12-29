@@ -10,10 +10,36 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import Eval from "./Eval";
 import servedRaw from "../test/fixtures/core-served-eval-summary.json?raw";
+import k8s35dRaw from "../test/fixtures/core-k8s-35d-overlay.json?raw";
+import baselineRaw from "../test/fixtures/core-main-eval-baseline.json?raw";
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 const SERVED = JSON.parse(servedRaw) as Json;
+const OVERLAY = JSON.parse(k8s35dRaw) as Json;
+
+/** The core #425 payload: the served fixture with the changed parts replaced by their new values. */
+function k8s35dSummary(): Json {
+  const s = structuredClone(SERVED);
+  s.resolution_served.repos["kubernetes/kubernetes"] = structuredClone(
+    OVERLAY.resolution_served.repos["kubernetes/kubernetes"],
+  );
+  s.judge.baseline_note = OVERLAY.judge.baseline_note;
+  for (const [key, v] of Object.entries(OVERLAY.calibration.repos as Json)) {
+    s.calibration.repos[key].status = v.status;
+  }
+  for (const [key, v] of Object.entries(OVERLAY.conformal.by_repo as Json)) {
+    s.conformal.by_repo[key].status = v.status;
+  }
+  const b = JSON.parse(baselineRaw) as Json;
+  s.current_llm_baseline = { judge_model: b.judge?.model, overall: b.overall, per_repo: {} };
+  return s;
+}
+
+const wordingText = (): string =>
+  document.querySelector('[data-testid="served-wording"]')?.textContent ?? "";
+const servedText = (): string =>
+  document.querySelector('[data-testid="resolution-served"]')?.textContent ?? "";
 
 async function renderEval(summary: Json): Promise<string> {
   vi.stubGlobal(
@@ -52,13 +78,14 @@ describe("Eval page, served block (core #172)", () => {
   it("uses the ADR-0064 wording, with the tail share taken from the data", async () => {
     const text = await renderEval(SERVED);
     const wording = document.querySelector('[data-testid="served-wording"]')?.textContent ?? "";
-    expect(wording).toContain("The point estimate is the training-window median.");
+    expect(wording).toContain("The point estimate is a fixed median of past resolution times.");
+    expect(wording).not.toMatch(/train(ing-window)?[- ]median/);
     expect(wording).toContain("did not beat it on the typical issue in either repository");
     expect(wording).toContain("(median absolute error)");
     expect(wording).toContain("marginally better on mean error (+2%)");
     expect(wording).toContain("almost entirely from the longest-resolving 20% of issues");
     expect(wording).toContain(
-      "The learned parts in production are the k8s bucket classifier and the conformal intervals.",
+      "The k8s bucket classifier is a learned model used in production. The intervals carry a conformal adjustment.",
     );
     const tail = SERVED.resolution_served.repos["kubernetes/kubernetes"].learned_model_not_served
       .mae_gain_tail_share;
@@ -103,8 +130,64 @@ describe("Eval page, served block (core #172)", () => {
     delete broken.resolution_served.repos["microsoft/vscode"].interval.split;
     const text = await renderEval(broken);
     const wording = document.querySelector('[data-testid="served-wording"]')?.textContent ?? "";
-    expect(wording).toContain("almost entirely from the longest-resolving issues. The learned parts");
+    expect(wording).toContain("almost entirely from the longest-resolving issues. The k8s bucket classifier");
     expect(text).not.toContain("Failed to load");
+    for (const bad of ["undefined", "NaN", "[object"]) expect(text).not.toContain(bad);
+  });
+});
+
+describe("Eval page, k8s served point from a newer window (core #425)", () => {
+  it("never compares the learned error with the newer served error", async () => {
+    await renderEval(k8s35dSummary());
+    const wording = wordingText();
+    expect(wording).not.toContain("+-");
+    expect(wording).not.toContain("46%");
+    expect(wording).toContain("compared with the previous point (3.04d), not the one served now");
+    // 104.229d (previous point) against 102.0863d (learned), both from the older test.
+    expect(wording).toContain("better than that point (+2%)");
+  });
+
+  it("prints no percentage when there is no same-window error to compare with", async () => {
+    const summary = k8s35dSummary();
+    delete summary.resolution_served.repos["kubernetes/kubernetes"].previous_served;
+    await renderEval(summary);
+    expect(wordingText()).not.toContain("+-");
+    expect(wordingText()).not.toContain("%");
+    expect(wordingText()).toContain("from a different, older test");
+  });
+
+  it("prints no percentage when the learned model is worse than the previous point", async () => {
+    const summary = k8s35dSummary();
+    summary.resolution_served.repos["kubernetes/kubernetes"].previous_served.mae_days = 50;
+    await renderEval(summary);
+    expect(wordingText()).not.toContain("+-");
+    expect(wordingText()).not.toContain("%");
+  });
+
+  it("shows the served window, the non-comparable note and the coverage range", async () => {
+    await renderEval(k8s35dSummary());
+    const table = servedText();
+    expect(table).toContain("35.10d");
+    expect(table).toContain("qp4 validation (2023-2025), closed eligible issues");
+    expect(table).toContain("Different, older test. Not comparable with the served errors.");
+    expect(table).toContain("77.3% to 84.5% (nominal 80%)");
+    expect(table).not.toContain("79.7%");
+    expect(table).not.toContain("n=2095");
+    expect(table).not.toContain("chronological 30/70");
+    expect(table).toContain("chronological 40/60");
+  });
+
+  it("labels the judge baseline and the served or previous rows", async () => {
+    const text = await renderEval(k8s35dSummary());
+    expect(text).toContain("Committed CI baseline (not production):");
+    expect(text).not.toContain("Current baseline:");
+    expect(document.querySelector('[data-testid="baseline-note"]')?.textContent).toBe(
+      OVERLAY.judge.baseline_note,
+    );
+    expect(text).toContain("vscode(previous, not served)");
+    expect(text).toContain("k8s(served now)");
+    expect(text).toContain("k8s(previous, not served)");
+    expect(text).toContain("vscode(served now)");
     for (const bad of ["undefined", "NaN", "[object"]) expect(text).not.toContain(bad);
   });
 });

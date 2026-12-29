@@ -1,0 +1,123 @@
+{
+  "resolution_served": {
+    "repos": {
+      "kubernetes/kubernetes": {
+        "window": "ADR-0041 re-split temporal test, served path through _collect_signals",
+        "n_test": 2992,
+        "served_point_days": 35.0954,
+        "served": {
+          "window": "qp4 validation (2023-2025), closed eligible issues",
+          "n_closed": 749,
+          "mae_days": 69.8416,
+          "mae_ci95_days": [
+            64.6768,
+            74.8197
+          ],
+          "median_ae_days": 34.6334,
+          "median_ae_ci95_days": [
+            34.2975,
+            34.8909
+          ]
+        },
+        "previous_served": {
+          "point_days": 3.0365,
+          "window": "ADR-0041 re-split temporal test, n_test rows",
+          "mae_days": 104.229,
+          "median_ae_days": 3.5197
+        },
+        "learned_model_not_served": {
+          "mae_days": 102.0863,
+          "mae_ci95_days": [
+            93.8911,
+            110.6288
+          ],
+          "median_ae_days": 7.2806,
+          "mae_gain_vs_naive_days": 2.1427,
+          "mae_gain_ci95_days": [
+            1.837,
+            2.4467
+          ],
+          "mae_gain_tail_share": {
+            "longest_resolving_fraction": 0.2,
+            "k_issues": 598,
+            "min_resolution_days": 112.9,
+            "share_of_total_gain": 0.9585,
+            "share_ci95": [
+              0.8732,
+              1.069
+            ]
+          }
+        },
+        "bucket": {
+          "served": "classifier",
+          "accuracy": 0.3295,
+          "accuracy_ci95": [
+            0.3129,
+            0.3466
+          ],
+          "naive_majority_accuracy": 0.26,
+          "delta_pp": 6.95,
+          "delta_ci95_pp": [
+            5.55,
+            8.36
+          ]
+        },
+        "interval": {
+          "served": "constant 2023-2025 closed-issue quantiles + CQR (G3, fixed interval)",
+          "previous_served": "model Q10/Q90 + CQR v2",
+          "nominal_coverage": 0.8,
+          "lower_days": 0.2755,
+          "upper_days": 372.5905,
+          "coverage_validation_closed": 0.9132,
+          "coverage_validation_closed_ci95": [
+            0.8919,
+            0.9319
+          ],
+          "n_validation_closed": 749,
+          "coverage_validation_censored_aware_bounds": [
+            0.7729,
+            0.8452
+          ],
+          "mean_width_days": 372.3,
+          "method": "qp4 M0a CQR recipe: q10/q90 on first 60% of train closed (chronological), Q on last 40% in log1p space, alpha 0.2; test never read",
+          "coverage_raw_full_test": 0.8326,
+          "coverage_cqr_v2_heldout": 0.7971,
+          "coverage_cqr_v2_heldout_ci95": [
+            0.7794,
+            0.8138
+          ],
+          "n_heldout": 2095,
+          "split": "PREVIOUS interval, not served since 2026-12-28: the coverage and n in this table are for it (chronological 30/70 split by created_at of the ADR-0041 re-split temporal test, 897 calibration / 2,095 held-out). The served fixed interval covers 77.3% to 84.5% (censoring-aware bounds, 2023-2025 validation, ADR-0074). Served MAE / median AE are from that validation window; the learned-model and bucket figures are from the 2014-2016 test, so the two are not comparable"
+        },
+        "unchanged_by_d7": {
+          "interval_lo_hi_bit_identical": true,
+          "bucket_identical": true,
+          "note": "Describes the D7 change (2026-10-08) only. The kubernetes interval changed afterwards (G3, served since 2026-12-28)."
+        }
+      }
+    }
+  },
+  "judge": {
+    "baseline_note": "Committed CI baseline, recorded 2026-10-11 on an earlier configuration (previous vscode classifier, previous kubernetes index, no resolution-evidence block, 3.04 d point); production has changed since. Local qwen3:8b judge (ADR-0019) on the train-decontaminated gold set (ADR-0018). Scores from earlier judges (llama-3.3-70b-versatile, command-a-03-2025) were measured on a different n=60 set and are not comparable; they were removed from this file on 2026-10-05 and remain in git history."
+  },
+  "calibration": {
+    "repos": {
+      "microsoft_vscode": {
+        "status": "previous, not served"
+      },
+      "kubernetes_kubernetes": {
+        "status": "served now"
+      }
+    }
+  },
+  "conformal": {
+    "by_repo": {
+      "kubernetes/kubernetes": {
+        "status": "previous, not served"
+      },
+      "microsoft/vscode": {
+        "status": "served now"
+      }
+    }
+  }
+}
